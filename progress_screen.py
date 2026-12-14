@@ -17,11 +17,12 @@ from task_analytics import (
 )
 from task_data import PRIORITY_COLORS, TASKS, display_category_name
 import theme as T
-from theme import apply_card, apply_solid_bg, category_theme, with_alpha
-from time_off import is_day_off
+from theme import apply_card, apply_solid_bg, category_theme, mix, with_alpha
+from time_off import entries as day_off_entries, is_day_off, remove_day_off
 from ui_components import (
     CloseablePopup as Popup,
     ResponsiveScrollView,
+    RoundedButton,
     StyledSpinner,
     VectorIconButton,
     headline_label,
@@ -357,7 +358,8 @@ class HeatDayTile(ButtonBehavior, Label):
 
 
 class ProgressTrackerScreen(BoxLayout):
-    def __init__(self, **kwargs):
+    def __init__(self, on_days_changed=None, **kwargs):
+        self.on_days_changed = on_days_changed
         super().__init__(
             orientation="vertical",
             padding=(dp(16), dp(14), dp(16), dp(10)),
@@ -915,8 +917,65 @@ class ProgressTrackerScreen(BoxLayout):
             radius=dp(16) if T.IS_CADENCE else dp(12),
         )
         card.add_widget(self.heat_detail)
+        card.add_widget(label(
+            text="Registered days off", bold=True, size_hint_y=None, height=dp(24)
+        ))
+        saved = BoxLayout(orientation="vertical", spacing=dp(6), size_hint_y=None)
+        saved.bind(minimum_height=saved.setter("height"))
+        card.add_widget(saved)
+        items = day_off_entries()
+        if not items:
+            saved.add_widget(
+                Label(
+                    text="No days off registered yet.",
+                    color=T.TEXT_MUTED,
+                    font_size=dp(13),
+                    size_hint_y=None,
+                    height=dp(36),
+                )
+            )
+        for entry in items:
+            row = BoxLayout(
+                size_hint_y=None,
+                height=dp(42),
+                spacing=dp(8),
+                padding=(dp(10), dp(4)),
+            )
+            apply_card(row, bg=T.SURFACE, border=T.BORDER, radius=dp(10))
+            lbl = Label(
+                text=f"{entry['type']}: {entry['start']} – {entry['end']}",
+                color=T.TEXT,
+                font_size=dp(12),
+                halign="left",
+                valign="middle",
+            )
+            lbl.bind(size=lbl.setter("text_size"))
+            row.add_widget(lbl)
+            remove_button = RoundedButton(
+                text="Remove",
+                size_hint_x=None,
+                width=dp(74),
+                bg_color=mix(T.SURFACE_RAISED, T.DANGER, 0.25),
+                text_color=mix(T.TEXT, T.DANGER, 0.55),
+                border_color=with_alpha(T.DANGER, 0.50),
+                radius=dp(9),
+                font_size=dp(12),
+            )
+            remove_button.bind(
+                on_release=lambda _button, selected=entry:
+                self._remove_registered_day(selected)
+            )
+            row.add_widget(remove_button)
+            saved.add_widget(row)
         self.content.add_widget(card)
         self._update_heatmap()
+
+    def _remove_registered_day(self, entry):
+        remove_day_off(entry)
+        if self.on_days_changed:
+            self.on_days_changed()
+        else:
+            self.refresh()
 
     def _change_heat_month(self, amount):
         month_index = self.month.year * 12 + self.month.month - 1 + amount

@@ -1140,16 +1140,22 @@ class CategoryScreen(BoxLayout):
             valign="middle",
         )
         rec_prompt.bind(size=rec_prompt.setter("text_size"))
-        recurrence_row.add_widget(rec_prompt)
-        recurrence_row.add_widget(recurrence_days_input)
 
         def update_recurrence_visibility(_instance, value):
             visible = value == "Yes"
             recurrence_row.height = dp(72) if visible else 0
             recurrence_row.opacity = 1 if visible else 0
             recurrence_days_input.disabled = not visible
-            if not visible:
+            # Invisible fixed-height children can still intercept taps on Yes/No.
+            if visible and not recurrence_row.children:
+                recurrence_row.add_widget(rec_prompt)
+                recurrence_row.add_widget(recurrence_days_input)
+            elif not visible:
+                recurrence_days_input.focus = False
+                recurrence_row.clear_widgets()
                 recurrence_days_input.text = ""
+
+        update_recurrence_visibility(recurring_input, recurring_input.text)
 
         def defer_recurrence_visibility(instance, value):
             Clock.schedule_once(
@@ -1213,7 +1219,7 @@ class CategoryScreen(BoxLayout):
             content.add_widget(self.create_row("Category", category_input))
             content.add_widget(self.create_row("Priority", priority_input, row_height=dp(52)))
             content.add_widget(self.create_row("Importance", stars_input))
-            content.add_widget(self.create_row("Due date", date_row_input))
+            content.add_widget(self.create_row("Date", date_row_input))
             content.add_widget(self.create_row("Recurring", recurring_input))
             content.add_widget(recurrence_row)
             content.add_widget(carry_forward_row)

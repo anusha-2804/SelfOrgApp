@@ -9,6 +9,7 @@ from kivy.metrics import dp
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.carousel import Carousel
+from kivy.uix.scrollview import ScrollView
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.modalview import ModalView
@@ -579,6 +580,63 @@ class TodayTaskScrollView(ResponsiveScrollView):
         return super().on_touch_down(touch)
 
 
+class TouchRoutedCarousel(Carousel):
+    def _change_touch_mode(self, *args):
+        touch = self._touch
+        if touch is None:
+            return
+        touch_data = touch.ud.get(self._get_uid())
+        if touch_data is None or touch_data["mode"] != "unknown":
+            return super()._change_touch_mode(*args)
+
+        self._start_animation()
+        touch.ungrab(self)
+        self._touch = None
+        current_position = touch.pos
+        touch.pos = (touch.ox, touch.oy)
+        try:
+            super(Carousel, self).on_touch_down(touch)
+        finally:
+            touch.pos = current_position
+
+    def on_touch_move(self, touch):
+        if self._touch is touch and not self.touch_mode_change:
+            touch_data = touch.ud.get(self._get_uid())
+            if (
+                touch_data is not None
+                and touch_data["mode"] == "unknown"
+                and self.direction in ("right", "left")
+                and abs(touch.y - touch.oy) > self.scroll_distance
+                and abs(touch.y - touch.oy) + 0.5
+                >= abs(touch.x - touch.ox)
+                and self._touch_over_vertical_scroll(touch.pos)
+            ):
+                self.touch_mode_change = True
+                self._change_touch_mode_ev.cancel()
+                self._change_touch_mode()
+        return super().on_touch_move(touch)
+
+    def _touch_over_vertical_scroll(self, position):
+        if self.index is None:
+            return False
+        slide = self.slides[self.index]
+        for widget in slide.walk(restrict=True):
+            if (
+                not isinstance(widget, ScrollView)
+                or not widget.do_scroll_y
+                or widget._viewport is None
+                or widget._viewport.height <= widget.height
+            ):
+                continue
+            left, bottom = widget.to_window(widget.x, widget.y)
+            if (
+                left <= position[0] <= left + widget.width
+                and bottom <= position[1] <= bottom + widget.height
+            ):
+                return True
+        return False
+
+
 class MyTaskApp(App):
     def build(self):
         if platform == "android":
@@ -605,7 +663,10 @@ class MyTaskApp(App):
             self.__dict__.pop(name, None)
         self.root_container = BoxLayout(orientation="vertical")
         apply_solid_bg(self.root_container, T.BG)
-        self.carousel = Carousel(direction="right", loop=False)
+        self._calendar_date_stale = False
+        self._progress_date_stale = False
+        self._planning_date_stale = False
+        self.carousel = TouchRoutedCarousel(direction="right", loop=False)
         self.progress_page = None
         self.planning_page = None
         self.carousel.add_widget(self.build_today_page())
@@ -713,11 +774,45 @@ class MyTaskApp(App):
     def on_resume(self):
         paused_on = getattr(self, "_paused_on", None)
         today = date.today()
-        self._shown_date = today
+        if paused_on is None or paused_on == today:
+            return
+
+        self._paused_on = self._shown_date = today
+        self._calendar_date_stale = True
+        self._progress_date_stale = True
+        self._planning_date_stale = True
+        Clock.schedule_once(self.refresh_after_date_change, 0.2)
+        Clock.schedule_once(self.show_launch_reminders, 0.4)
+
+    def refresh_after_date_change(self, *_):
         self.refresh_today()
-        Clock.schedule_once(self.refresh_all, 0.1)
-        if paused_on is not None and paused_on != today:
-            Clock.schedule_once(self.show_launch_reminders, 0.4)
+        self._refresh_visible_date_dependent_page()
+
+    def _refresh_visible_date_dependent_page(self):
+        if not hasattr(self, "carousel"):
+            return
+        page_index = self.carousel.index
+        if page_index == 2 and self._calendar_date_stale:
+            self.carousel.slides[2].update_calendar()
+            self._calendar_date_stale = False
+        elif page_index == 3 and self._progress_date_stale:
+            self._refresh_analytics_page(
+                self.progress_page, "_progress_date_stale"
+            )
+        elif page_index == 4 and self._planning_date_stale:
+            self._refresh_analytics_page(
+                self.planning_page, "_planning_date_stale"
+            )
+
+    def _refresh_analytics_page(self, page, stale_attribute):
+        if page is None:
+            return
+        scroll_y = page.scroll.scroll_y
+        page.refresh()
+        setattr(self, stale_attribute, False)
+        Clock.schedule_once(
+            lambda _dt: setattr(page.scroll, "scroll_y", scroll_y), 0
+        )
 
     def on_stop(self):
         if getattr(self, "_back_handler_bound", False):
@@ -1241,11 +1336,14 @@ class MyTaskApp(App):
 
     def update_navigation(self, *_):
         if self.carousel.index == 3 and self.progress_page is None:
-            self.progress_page = ProgressTrackerScreen()
+            self.progress_page = ProgressTrackerScreen(on_days_changed=self.refresh_all)
             self.progress_placeholder.add_widget(self.progress_page)
+            self._progress_date_stale = False
         elif self.carousel.index == 4 and self.planning_page is None:
             self.planning_page = PlanningScreen()
             self.planning_placeholder.add_widget(self.planning_page)
+            self._planning_date_stale = False
+        self._refresh_visible_date_dependent_page()
         for button, page_index in getattr(self, "nav_buttons", []):
             button.set_active(self.carousel.index == page_index)
 
@@ -1268,10 +1366,13 @@ class MyTaskApp(App):
                 self.show_categories()
         if self.progress_page is not None:
             self.progress_page.refresh()
+            self._progress_date_stale = False
         if self.planning_page is not None:
             self.planning_page.refresh()
+            self._planning_date_stale = False
         calendar_screen = self.carousel.slides[2]
         calendar_screen.update_calendar()
+        self._calendar_date_stale = False
 
     def show_home(self):
         self.carousel.load_slide(self.carousel.slides[0])

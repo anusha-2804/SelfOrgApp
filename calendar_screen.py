@@ -15,7 +15,7 @@ from task_manager import TaskManager
 from task_widgets import TaskRow
 import theme as T
 from theme import apply_card, apply_solid_bg, mix, with_alpha
-from time_off import add_day_off, entries as day_off_entries, is_day_off, remove_day_off
+from time_off import add_day_off, is_day_off
 from ui_components import (
     CloseablePopup as Popup,
     ResponsiveScrollView as ScrollView,
@@ -474,81 +474,12 @@ class CalendarScreen(BoxLayout):
         )
         content.add_widget(add_button)
 
-        saved = BoxLayout(orientation="vertical", spacing=dp(6), size_hint_y=None)
-        saved.bind(minimum_height=saved.setter("height"))
-        reg_lbl = Label(
-            text="REGISTERED DAYS",
-            color=T.TEXT_MUTED,
-            bold=True,
-            font_size=dp(11),
-            size_hint_y=None,
-            height=dp(22),
-            halign="left",
-            valign="middle",
-        )
-        reg_lbl.bind(size=reg_lbl.setter("text_size"))
-        content.add_widget(reg_lbl)
-
-        saved_scroll = ScrollView(do_scroll_x=False, size_hint_y=1)
-        saved_scroll.add_widget(saved)
-        content.add_widget(saved_scroll)
-
         popup = Popup(
             title="Sick days & vacation",
             content=content,
-            size_hint=(0.92, 0.78),
+            size_hint=(0.92, None),
+            height=dp(420),
         )
-
-        def refresh_saved():
-            saved.clear_widgets()
-            items = day_off_entries()
-            if not items:
-                saved.add_widget(
-                    Label(
-                        text="No days off registered yet.",
-                        color=T.TEXT_MUTED,
-                        font_size=dp(13),
-                        size_hint_y=None,
-                        height=dp(36),
-                    )
-                )
-                return
-            for entry in items:
-                row = BoxLayout(
-                    size_hint_y=None,
-                    height=dp(42),
-                    spacing=dp(8),
-                    padding=(dp(10), dp(4)),
-                )
-                apply_card(row, bg=T.SURFACE, border=T.BORDER, radius=dp(10))
-                lbl = Label(
-                    text=f"{entry['type']}: {entry['start']} – {entry['end']}",
-                    color=T.TEXT,
-                    font_size=dp(12),
-                    halign="left",
-                    valign="middle",
-                )
-                lbl.bind(size=lbl.setter("text_size"))
-                row.add_widget(lbl)
-                remove_button = RoundedButton(
-                    text="Remove",
-                    size_hint_x=None,
-                    width=dp(74),
-                    bg_color=mix(T.SURFACE_RAISED, T.DANGER, 0.25),
-                    text_color=mix(T.TEXT, T.DANGER, 0.55),
-                    border_color=with_alpha(T.DANGER, 0.50),
-                    radius=dp(9),
-                    font_size=dp(12),
-                )
-                remove_button.bind(
-                    on_release=lambda _button, selected=entry: (
-                        remove_day_off(selected),
-                        refresh_saved(),
-                        self._refresh_after_days_off(),
-                    )
-                )
-                row.add_widget(remove_button)
-                saved.add_widget(row)
 
         def save_days_off(*_):
             try:
@@ -559,11 +490,10 @@ class CalendarScreen(BoxLayout):
                 error.text = str(exc)
                 return
             error.text = ""
-            refresh_saved()
+            popup.dismiss()
             self._refresh_after_days_off()
 
         add_button.bind(on_release=save_days_off)
-        refresh_saved()
         popup.open()
 
     def _refresh_after_days_off(self):
