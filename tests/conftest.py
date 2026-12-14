@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 
 os.environ.setdefault("KIVY_NO_ARGS", "1")
-os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")
 os.environ.setdefault("KIVY_NO_FILELOG", "1")
+if os.environ.get("GITHUB_ACTIONS") != "true":
+    os.environ.setdefault("KIVY_NO_CONSOLELOG", "1")
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import task_data  # noqa: E402
